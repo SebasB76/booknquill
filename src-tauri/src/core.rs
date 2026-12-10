@@ -22,6 +22,23 @@ pub struct NoteInfo {
     pub preview: String,
 }
 
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub file: String,
+    pub title: String,
+    pub modified_ms: u64,
+    pub title_match: Option<Highlight>,
+    pub snippet: Option<Highlight>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Highlight {
+    pub before: String,
+    pub hit: String,
+    pub after: String,
+}
+
 pub struct Notes {
     dir: PathBuf,
 }
@@ -56,6 +73,7 @@ impl Notes {
         match cmd {
             "config" => Ok(json!({ "notesDir": self.dir.to_string_lossy() })),
             "list" => Ok(json!(self.list()?)),
+            "search" => Ok(json!(self.search(&s("query")?)?)),
             "read" => Ok(json!(self.read(&s("file")?)?)),
             "write" => Ok(json!(self.write(&s("file")?, &s("content")?)?)),
             "create" => Ok(json!(self.create(&s("title")?, &s("content")?)?)),
@@ -87,6 +105,27 @@ impl Notes {
         }
         notes.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
         Ok(notes)
+    }
+
+    pub fn search(&self, query: &str) -> Result<Vec<SearchHit>, String> {
+        let needle: Vec<char> = query.trim().chars().map(fold).collect();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (mut by_title, mut by_body) = (Vec::new(), Vec::new());
+        for note in self.list()? {
+            let content = self.read(&note.file).unwrap_or_default();
+            let title_match = highlight(&note.title, &needle, note.title.chars().count());
+            let body = if title_match.is_some() { content.split_once('\n').map_or("", |(_, rest)| rest) } else { &content };
+            let snippet = highlight(body, &needle, SNIPPET_CONTEXT_CHARS).map(|h| Highlight { before: without_markers(&h.before).to_owned(), ..h });
+            if title_match.is_none() && snippet.is_none() {
+                continue;
+            }
+            let hit = SearchHit { file: note.file, title: note.title, modified_ms: note.modified_ms, title_match, snippet };
+            if hit.title_match.is_some() { by_title.push(hit) } else { by_body.push(hit) }
+        }
+        by_title.extend(by_body);
+        Ok(by_title)
     }
 
     pub fn read(&self, file: &str) -> Result<String, String> {
@@ -222,6 +261,44 @@ pub fn file_name_for(title: &str) -> String {
         name = "Sin título".to_owned();
     }
     format!("{}.md", name.trim_end())
+}
+
+const SNIPPET_CONTEXT_CHARS: usize = 28;
+
+fn fold(c: char) -> char {
+    match c.to_lowercase().next().unwrap_or(c) {
+        'á' | 'à' | 'ä' | 'â' => 'a',
+        'é' | 'è' | 'ë' | 'ê' => 'e',
+        'í' | 'ì' | 'ï' | 'î' => 'i',
+        'ó' | 'ò' | 'ö' | 'ô' => 'o',
+        'ú' | 'ù' | 'ü' | 'û' => 'u',
+        lower => lower,
+    }
+}
+
+fn highlight(text: &str, needle: &[char], context: usize) -> Option<Highlight> {
+    let chars: Vec<char> = text.chars().collect();
+    let folded: Vec<char> = chars.iter().copied().map(fold).collect();
+    let start = folded.windows(needle.len()).position(|w| w == needle)?;
+    let end = start + needle.len();
+    let line_start = chars[..start].iter().rposition(|&c| c == '\n').map_or(0, |i| i + 1);
+    let line_end = chars[end..].iter().position(|&c| c == '\n').map_or(chars.len(), |i| end + i);
+    let mut from = line_start.max(start.saturating_sub(context));
+    if from > line_start && !chars[from - 1].is_whitespace() {
+        from = chars[from..start].iter().position(|c| c.is_whitespace()).map_or(start, |i| from + i + 1);
+    }
+    let lead: String = chars[from..start].iter().collect();
+    let lead = if from > line_start { format!("…{}", lead.trim_start()) } else { lead.trim_start().to_owned() };
+    Some(Highlight {
+        before: lead,
+        hit: chars[start..end].iter().collect(),
+        after: chars[end..line_end].iter().collect::<String>().trim_end().to_owned(),
+    })
+}
+
+fn without_markers(line: &str) -> &str {
+    let line = line.trim_start().trim_start_matches(['#', '-', '*', '+', '>', ' ']);
+    ["[ ] ", "[x] ", "[X] "].iter().find_map(|box_| line.strip_prefix(box_)).unwrap_or(line)
 }
 
 fn preview_of(content: &str) -> String {

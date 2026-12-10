@@ -147,6 +147,17 @@ button { font: inherit; color: inherit; }
 .row:hover { background: var(--hover); }
 .row.is-on { background: var(--selected); }
 .note-row { height: 28px; }
+.search { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: var(--radius); cursor: text; }
+.search:hover { background: var(--hover); }
+.search:focus-within { background: var(--selected); }
+.search input { all: unset; flex: 1; min-width: 0; font: inherit; color: var(--fg); }
+.search input::placeholder { color: var(--fg); opacity: 1; }
+.search:focus-within input::placeholder { color: var(--muted); }
+.search .ibtn { height: 22px; min-width: 22px; margin-right: -4px; }
+.hit-row { height: auto; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px 10px; }
+.hit-row__top { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.hit-row__snippet { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit-row mark { background: none; color: var(--fg); font-weight: 600; }
 
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .topbar { height: 48px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--border); }

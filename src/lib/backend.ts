@@ -2,6 +2,8 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 export type NoteInfo = { file: string; title: string; modifiedMs: number; preview: string };
+export type Highlight = { before: string; hit: string; after: string };
+export type SearchHit = { file: string; title: string; modifiedMs: number; titleMatch: Highlight | null; snippet: Highlight | null };
 
 // Set only in E2E runs: the UI then talks to the Rust core over HTTP instead of Tauri IPC.
 const BRIDGE = import.meta.env.VITE_BRIDGE_URL as string | undefined;
@@ -21,6 +23,7 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise
 export const api = {
   config: () => call<{ notesDir: string }>("config"),
   list: () => call<NoteInfo[]>("list"),
+  search: (query: string) => call<SearchHit[]>("search", { query }),
   read: (file: string) => call<string>("read", { file }),
   write: (file: string, content: string) => call<NoteInfo>("write", { file, content }),
   create: (title: string, content: string) => call<NoteInfo>("create", { title, content }),
