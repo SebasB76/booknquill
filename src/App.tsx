@@ -7,7 +7,7 @@ import { NoteEditor, focusEditor, insertImage } from "./editor/NoteEditor";
 import { EditorBoundary } from "./editor/EditorBoundary";
 import type { InkTool } from "./editor/Ink";
 import { setImageRoot } from "./editor/NoteImage";
-import { api, onNewNote, onNotesChanged, printNote, type NoteInfo } from "./lib/backend";
+import { api, onNewNote, onNotesChanged, printNote, type Highlight, type NoteInfo, type SearchHit } from "./lib/backend";
 import { onNotify } from "./lib/notify";
 import { titleOf, wordCount } from "./lib/markdown";
 import { applyZoom, savedZoom, stepZoom } from "./lib/zoom";
@@ -26,6 +26,7 @@ type Tab = {
 };
 
 const SAVE_DELAY_MS = 500;
+const SEARCH_DELAY_MS = 120;
 let nextId = 1;
 const newTab = (): Tab => ({ id: `t${nextId++}`, file: null, markdown: "", version: 0, saved: "", draft: "", saving: false });
 
@@ -40,6 +41,9 @@ export function App() {
   const [zoom, setZoom] = useState(savedZoom);
   const [inkTool, setInkTool] = useState<InkTool | null>(null);
   const lastPen = useRef<InkTool>("pen");
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -223,6 +227,7 @@ export function App() {
       else if (key === "0") (handled(), zoomTo(() => 1));
       else if (key === "p") (handled(), printNote());
       else if (key === "d") (handled(), toggleInk());
+      else if (key === "k") (handled(), searchInput.current?.select(), setSidebarOpen(true));
     };
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey) || !e.deltaY) return;
@@ -238,6 +243,16 @@ export function App() {
   }, [newNote, closeTab, zoomTo, toggleInk]);
 
   useEffect(() => onNotify(setToast), []);
+
+  useEffect(() => {
+    if (!query.trim()) return setHits([]);
+    let stale = false;
+    const timer = window.setTimeout(() => api.search(query).then((h) => stale || setHits(h)).catch(() => {}), SEARCH_DELAY_MS);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [query, notes]);
 
   useEffect(() => {
     if (!toast) return;
@@ -261,21 +276,66 @@ export function App() {
             <span className="grow">Nueva nota</span>
             <span className="kbd">Ctrl N</span>
           </button>
+          <label className="search">
+            <Icon name="search" />
+            <input
+              ref={searchInput}
+              value={query}
+              placeholder="Buscar"
+              spellCheck={false}
+              data-testid="search"
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && (setQuery(""), e.currentTarget.blur())}
+            />
+            {query ? (
+              <button className="ibtn" title="Borrar búsqueda" onClick={() => (setQuery(""), searchInput.current?.focus())}>
+                <Icon name="x" />
+              </button>
+            ) : (
+              <span className="kbd">Ctrl K</span>
+            )}
+          </label>
         </div>
         <div className="sidebar__scroll">
-          <div className="section">Recientes</div>
-          {notes.map((n) => (
-            <button
-              key={n.file}
-              className={`row note-row ${active.file === n.file ? "is-on" : ""}`}
-              title={n.preview}
-              onClick={(e) => openNote(n.file, e.ctrlKey || e.metaKey)}
-              onAuxClick={(e) => e.button === 1 && openNote(n.file, true)}
-            >
-              <span className="grow">{n.title}</span>
-              <span className="meta">{ago(n.modifiedMs, now)}</span>
-            </button>
-          ))}
+          {query.trim() ? (
+            <>
+              <div className="section">{hits.length ? "Resultados" : "Sin resultados"}</div>
+              {hits.map((h) => (
+                <button
+                  key={h.file}
+                  className={`row hit-row ${active.file === h.file ? "is-on" : ""}`}
+                  onClick={(e) => openNote(h.file, e.ctrlKey || e.metaKey)}
+                  onAuxClick={(e) => e.button === 1 && openNote(h.file, true)}
+                >
+                  <span className="hit-row__top">
+                    <span className="grow">{h.titleMatch ? <Marked h={h.titleMatch} /> : h.title}</span>
+                    <span className="meta">{ago(h.modifiedMs, now)}</span>
+                  </span>
+                  {h.snippet && (
+                    <span className="hit-row__snippet">
+                      <Marked h={h.snippet} />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </>
+          ) : (
+            <>
+              <div className="section">Recientes</div>
+              {notes.map((n) => (
+                <button
+                  key={n.file}
+                  className={`row note-row ${active.file === n.file ? "is-on" : ""}`}
+                  title={n.preview}
+                  onClick={(e) => openNote(n.file, e.ctrlKey || e.metaKey)}
+                  onAuxClick={(e) => e.button === 1 && openNote(n.file, true)}
+                >
+                  <span className="grow">{n.title}</span>
+                  <span className="meta">{ago(n.modifiedMs, now)}</span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       </aside>
 
@@ -374,6 +434,16 @@ export function App() {
         {toast && <div className="toast">{toast}</div>}
       </section>
     </div>
+  );
+}
+
+function Marked({ h }: { h: Highlight }) {
+  return (
+    <>
+      {h.before}
+      <mark>{h.hit}</mark>
+      {h.after}
+    </>
   );
 }
 

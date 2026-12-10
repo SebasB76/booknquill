@@ -194,3 +194,48 @@ test("a note edited in another app reloads while it is open", async ({ page }) =
   await expect(editor(page).locator("li")).toHaveCount(3);
   await expect(editor(page)).toContainText("escrita en omawrite");
 });
+
+test("clicking through notes keeps Recientes in the same order", async ({ page }) => {
+  const dir = await startApp(page);
+  const order = ["lista del super", "plan de estudio", "ideas de proyectos", "formulas de estadistica", "# nota estilo omawrite", "pendientes del bot"];
+  const hour = Date.now() / 1000 - 3600;
+  order.forEach((title, i) => fs.utimesSync(path.join(dir, `${title}.md`), hour - i * 60, hour - i * 60));
+  await page.reload();
+  const rows = page.locator(".note-row .grow");
+  await expect(rows).toHaveText(order);
+  for (const title of [...order].reverse()) await openFromSidebar(page, title);
+  await page.waitForTimeout(1200);
+  await expect(rows).toHaveText(order);
+  await expect(page.locator(".note-row.is-on .grow")).toHaveText(order[0]);
+});
+
+test("search finds notes by title or text, ignoring case and accents", async ({ page }) => {
+  await startApp(page);
+  const search = page.getByTestId("search");
+  const hits = page.locator(".hit-row");
+
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("CUANTO");
+  await expect(hits).toHaveCount(1);
+  await expect(hits.locator(".hit-row__top .grow")).toHaveText("pendientes del bot");
+  await expect(hits.locator("mark")).toHaveText("cuánto");
+  await expect(hits.locator(".hit-row__snippet")).toHaveText("…lo de la api de whatsapp, cuánto cobran por mensaje");
+
+  await search.fill("estadística");
+  await expect(hits).toHaveCount(1);
+  await expect(hits.locator(".hit-row__top mark")).toHaveText("estadistica");
+
+  await search.fill("ojiva");
+  await expect(hits.locator(".hit-row__snippet")).toHaveText("ver la clase de ojivas");
+  await hits.click();
+  await expect(editor(page).locator("h2")).toHaveText("plan de estudio");
+  await expect(search).toHaveValue("ojiva");
+  await expect(hits).toHaveClass(/is-on/);
+
+  await search.fill("zzz");
+  await expect(page.locator(".section")).toHaveText("Sin resultados");
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(page.locator(".section")).toHaveText("Recientes");
+});
