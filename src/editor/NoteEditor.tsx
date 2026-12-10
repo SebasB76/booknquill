@@ -26,6 +26,7 @@ export function NoteEditor({ markdown, version, active, ink, onChange, onReady }
   changeRef.current = onChange;
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
+  const loaded = useRef<{ markdown: string; asSerialized: string | null }>({ markdown, asSerialized: null });
 
   const editor = useEditor({
     extensions: [
@@ -62,7 +63,9 @@ export function NoteEditor({ markdown, version, active, ink, onChange, onReady }
     },
     onUpdate: ({ editor, transaction }) => {
       if (transaction.getMeta("external")) return;
-      changeRef.current(docToMarkdown(editor.getJSON()));
+      loaded.current.asSerialized ??= docToMarkdown(transaction.before.toJSON());
+      const md = docToMarkdown(editor.getJSON());
+      changeRef.current(md === loaded.current.asSerialized ? loaded.current.markdown : md);
     },
   });
 
@@ -72,6 +75,7 @@ export function NoteEditor({ markdown, version, active, ink, onChange, onReady }
     if (!editor || shownVersion.current === version) return;
     shownVersion.current = version;
     editor.chain().setMeta("external", true).setContent(markdownToHtml(markdown), { emitUpdate: false }).run();
+    loaded.current = { markdown, asSerialized: docToMarkdown(editor.getJSON()) };
   }, [editor, markdown, version]);
 
   // Only on tab switch: the parent passes a new onReady every render, and refocusing then would pull

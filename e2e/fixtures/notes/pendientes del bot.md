@@ -1,0 +1,3 @@
+- pendientes del bot: 
+- hacer una propuesta en video de como se veria
+- revisar lo de la api de whatsapp, cuánto cobran por mensaje

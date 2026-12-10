@@ -194,3 +194,17 @@ test("a note edited in another app reloads while it is open", async ({ page }) =
   await expect(editor(page).locator("li")).toHaveCount(3);
   await expect(editor(page)).toContainText("escrita en omawrite");
 });
+
+test("clicking through notes keeps Recientes in the same order", async ({ page }) => {
+  const dir = await startApp(page);
+  const order = ["lista del super", "plan de estudio", "ideas de proyectos", "formulas de estadistica", "# nota estilo omawrite", "pendientes del bot"];
+  const hour = Date.now() / 1000 - 3600;
+  order.forEach((title, i) => fs.utimesSync(path.join(dir, `${title}.md`), hour - i * 60, hour - i * 60));
+  await page.reload();
+  const rows = page.locator(".note-row .grow");
+  await expect(rows).toHaveText(order);
+  for (const title of [...order].reverse()) await openFromSidebar(page, title);
+  await page.waitForTimeout(1200);
+  await expect(rows).toHaveText(order);
+  await expect(page.locator(".note-row.is-on .grow")).toHaveText(order[0]);
+});
